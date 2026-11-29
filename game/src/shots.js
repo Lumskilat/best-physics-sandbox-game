@@ -42,11 +42,14 @@ export function setupShot(world, name, seed = 1) {
     world.addPart(b2);
     world.addPart(P.makeBall(world.engine, 820, 260, 24));
     world.addPart(P.makeBall(world.engine, 700, 180, 20));
-    // Capture at 36 frames (0.6 s): the first bomb (fuse 0.4) has just gone
-    // off and the tower is visibly breaking apart, the second (0.7) about
-    // to. At 60 the stronger blast had already scattered the bricks
-    // off-frame; at 105 only rubble was left.
-    return 36;
+    // Capture at 27 frames (0.45 s): the first bomb (fuse 0.4) detonated
+    // 3 frames earlier, so the base is freshly shattered and the blast
+    // is still bright, but the upper tower is still readable as a
+    // diagonal cascade of bricks mid-fall. At 30 the bricks have already
+    // scattered into a flat row and the spark cloud dominates; at 36
+    // only a particle cloud was left. A 1.5x zoom was tried and dropped:
+    // it cropped the flying bricks off at the top edge.
+    return 27;
   }
   if (name === 'flight') {
     world.loadChallenge(MODES.GAP);
