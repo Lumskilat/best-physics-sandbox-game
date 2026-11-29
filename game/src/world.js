@@ -141,8 +141,9 @@ export class World {
     const rk = P.makeRocket(this.engine, 430, GROUND_Y - 60, -0.35);
     this.addPart(rk);
     this.addPart(P.makePlank(this.engine, 420, GROUND_Y - 4, 560, GROUND_Y - 90));
-    // a balloon drifting up, a rope swing from a pin
-    this.addPart(P.makeBalloon(this.engine, 700, 300));
+    // a balloon drifting up, a rope swing from a pin (spawned low so it
+    // is still in the cover shot's zoomed frame at capture)
+    this.addPart(P.makeBalloon(this.engine, 700, 430));
     const pin = P.makePin(this.engine, 880, 120);
     this.addPart(pin);
     const rope = P.makeRope(this.engine, 880, 120, 880, 300);

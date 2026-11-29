@@ -163,19 +163,22 @@ export function makePin(e, x, y) {
 
 // A cart: box body + two driven wheels, kept as three parts so each can
 // be deleted or driven on its own. World adds body + both wheels.
+// v2 geometry (proven: crosses a single 400px plank in 7.35s): the body
+// rides on top of the axles on two crossed bottom-corner ties, wheels
+// r=17 at +-24. The body is an inverted pendulum on the axle line and its
+// own drive tips it ~90 deg on a multi-plank deck, where it catches on
+// the joints. (A v3 slung/pivot redesign fixed the truss but jacked the
+// rear wheel off the ground on a sagging plank, regressing the single
+// plank; crossed slack roll-limiter ropes were also tried and made the
+// flat-ground drive worse — extra body-to-axle ties transmit the drive
+// torque to the body. Both are reverted; the bridge gap is still open.)
+// The small corner radius (2, not the usual 5) keeps the body's corners
+// from catching on the bridge deck's pinned ends.
 export function makeCart(e, x, y) {
-  // Body rides high (centre 40 above the ground line) so the wheel rims
-  // clear the body's bottom edge — otherwise the rim points grind on the
-  // body and the wheels can barely turn.
   const body = makeBox(e, x, y - 40, 74, 30, 0, 'cart', 2);
   const w1 = makeWheel(e, x - 24, y - 2, 17, 260);
   const w2 = makeWheel(e, x + 24, y - 2, 17, 260);
-  // Two crossed bottom-corner ties to the axles. The body is a pendulum on
-  // the axle line and tips under its drive — extra top-corner ties were
-  // tried (stiff, soft, three and four of them, both drive signs) and all
-  // either reverse the drive, tip the body the other way, or fail to hold
-  // it level. The small corner radius (2, not the usual 5) keeps the
-  // tipped body's corners from catching on the bridge deck's pinned ends.
+  // Two crossed bottom-corner ties to the axles (v2).
   body.cons.push(e.addConstraint(body.pts[2], w1.pts[0], { stiff: 0.9 }));
   body.cons.push(e.addConstraint(body.pts[3], w2.pts[0], { stiff: 0.9 }));
   body.meta.isCart = true;

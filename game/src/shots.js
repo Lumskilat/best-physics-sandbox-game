@@ -10,6 +10,13 @@ export function setupShot(world, name, seed = 1) {
   const r = rng(seed);
   if (name === 'cover') {
     world.loadDemo(seed);
+    // Frame the action tighter: the rocket cart (x~380) and the exploding
+    // tower (x~1020) are the subjects, and at 1x the cart reads small.
+    // Zoom 1.5x on the band between them so the vehicle is unmissable
+    // while the tower blast and the balloon stay in frame. cx 610 keeps
+    // the cart clear of the (screen-space) toolbar at the left; cy 440
+    // keeps the rising balloon and the ground both in frame.
+    world.shotCam = { cx: 610, cy: 440, zoom: 1.5 };
     // the rope swing gets flung across the sky by the bomb blast and draws
     // a giant zigzag — drop it for the cover (the swing ball stays)
     const rope = world.parts.find((p) => p.type === 'rope');
