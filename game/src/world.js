@@ -9,7 +9,7 @@ export const MODES = { FREE: 'free', FURNACE: 'furnace', GAP: 'gap', BRIDGE: 'br
 const CHALLENGES = {
   furnace: {
     title: 'Topple the Furnace',
-    goal: 'Knock the glowing tower down using at most 5 parts. Bombs and heavy balls work best.',
+    goal: 'Knock the glowing tower down using at most 5 parts. Bombs work best — heavy balls can help push the rubble.',
     maxParts: 5,
   },
   gap: {
@@ -65,6 +65,37 @@ export class World {
 
   addPart(part) {
     this.parts.push(part);
+    // Weld a plank's ends to the ends of planks already here: a deck built
+    // from separate planks end-to-end is only as strong as its joints, and
+    // an unwelded joint opens under the cart until the cart falls through
+    // it. A weld is a pinned, unbreakable tie between two endpoints that
+    // land within 8px of each other, so the deck behaves as one beam; the
+    // planks themselves still break under a bomb (their segments are
+    // breakable), so the weld does not make a bridge indestructible.
+    if (part.type === 'plank' && part.pts.length >= 2) {
+      const ends = [part.pts[0], part.pts[part.pts.length - 1]];
+      for (const other of this.parts) {
+        if (other === part || other.type !== 'plank' || other.pts.length < 2) continue;
+        const oEnds = [other.pts[0], other.pts[other.pts.length - 1]];
+        for (const a of ends) {
+          for (const b of oEnds) {
+            const pa = this.engine.points[a], pb = this.engine.points[b];
+            if (!pa || !pb) continue;
+            const d = Math.hypot(pa.x - pb.x, pa.y - pb.y);
+            if (d > 8) continue;
+            let welded = false;
+            for (const c of this.engine.cons) {
+              if (!c.dead && !c.broken && ((c.a === a && c.b === b) || (c.a === b && c.b === a))) { welded = true; break; }
+            }
+            if (!welded) {
+              const ci = this.engine.addConstraint(a, b, { stiff: 1 });
+              this.engine.cons[ci].owner = part.id;
+              part.cons.push(ci);
+            }
+          }
+        }
+      }
+    }
     return part;
   }
 
@@ -228,13 +259,15 @@ export class World {
         color: ['#ff9d00', '#ffd166', '#ff5d3a', '#8a7f78'][i % 4], grav: 500,
       });
     }
-    // radial impulse on nearby points
+    // radial impulse on nearby points — strong enough to throw bricks
+    // clear of the blast and shatter the tower's mortar, so a bomb at the
+    // foot actually brings the wall down instead of just leaning it
     for (const p of this.engine.points) {
       if (p.dead || p.pinned) continue;
       const dx = p.x - x, dy = p.y - y;
       const d = Math.hypot(dx, dy);
       if (d < 300 && d > 1) {
-        const f = (1 - d / 300) * 48;
+        const f = (1 - d / 300) * 72;
         p.x += (dx / d) * f; p.y += (dy / d) * f - 6;
       }
     }
@@ -300,7 +333,17 @@ export class World {
     if (this.won || this.mode === MODES.FREE) return;
     let win = false;
     if (this.mode === MODES.FURNACE) {
-      win = this.towerHeight() < 80; // tower knocked flat (settles ~130 alone)
+      // The tower is down when it is flat (height under 80) — or when it
+      // is destroyed: half its mortar snapped (80 of 160 ties) and it has
+      // lost a third of its height. A blast can leave a tall heap of loose
+      // bricks (height ~118) that is plainly no longer a standing wall, so
+      // height alone is too brittle a detector for a chaotic pile.
+      const h = this.towerHeight();
+      let brokenMortar = 0;
+      for (const c of this.engine.cons) {
+        if (c.broken && c.kind && c.kind.startsWith('mortar')) brokenMortar++;
+      }
+      win = h < 80 || (brokenMortar >= 80 && h < 130);
     } else if (this.mode === MODES.GAP || this.mode === MODES.BRIDGE) {
       win = this.cartX() > this.flagX;
     }

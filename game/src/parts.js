@@ -17,12 +17,12 @@ function base(e, type, pts, cons, meta = {}) {
   return tag(e, { id: NEXT_ID++, type, pts, cons, meta, dead: false, flame: null });
 }
 
-function boxPoints(e, cx, cy, w, h, angle = 0) {
+function boxPoints(e, cx, cy, w, h, angle = 0, pr = 5) {
   const c = Math.cos(angle), s = Math.sin(angle);
   const hw = w / 2, hh = h / 2;
   const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
   const idx = corners.map(([lx, ly]) => e.addPoint(
-    cx + lx * c - ly * s, cy + lx * s + ly * c, { r: 5, mass: 1.2 }));
+    cx + lx * c - ly * s, cy + lx * s + ly * c, { r: pr, mass: 1.2 }));
   const ci = [];
   for (let i = 0; i < 4; i++) ci.push(e.addConstraint(idx[i], idx[(i + 1) % 4]));
   ci.push(e.addConstraint(idx[0], idx[2])); // cross braces keep it rigid
@@ -30,8 +30,8 @@ function boxPoints(e, cx, cy, w, h, angle = 0) {
   return { idx, ci };
 }
 
-export function makeBox(e, x, y, w = 46, h = 46, angle = 0, kind = 'crate') {
-  const { idx, ci } = boxPoints(e, x, y, w, h, angle);
+export function makeBox(e, x, y, w = 46, h = 46, angle = 0, kind = 'crate', pr = 5) {
+  const { idx, ci } = boxPoints(e, x, y, w, h, angle, pr);
   const p = base(e, 'box', idx, ci, { kind });
   p.w = w; p.h = h; p.angle = angle;
   return p;
@@ -167,9 +167,15 @@ export function makeCart(e, x, y) {
   // Body rides high (centre 40 above the ground line) so the wheel rims
   // clear the body's bottom edge — otherwise the rim points grind on the
   // body and the wheels can barely turn.
-  const body = makeBox(e, x, y - 40, 74, 30, 0, 'cart');
+  const body = makeBox(e, x, y - 40, 74, 30, 0, 'cart', 2);
   const w1 = makeWheel(e, x - 24, y - 2, 17, 260);
   const w2 = makeWheel(e, x + 24, y - 2, 17, 260);
+  // Two crossed bottom-corner ties to the axles. The body is a pendulum on
+  // the axle line and tips under its drive — extra top-corner ties were
+  // tried (stiff, soft, three and four of them, both drive signs) and all
+  // either reverse the drive, tip the body the other way, or fail to hold
+  // it level. The small corner radius (2, not the usual 5) keeps the
+  // tipped body's corners from catching on the bridge deck's pinned ends.
   body.cons.push(e.addConstraint(body.pts[2], w1.pts[0], { stiff: 0.9 }));
   body.cons.push(e.addConstraint(body.pts[3], w2.pts[0], { stiff: 0.9 }));
   body.meta.isCart = true;
@@ -191,20 +197,24 @@ export function makeTower(e, x, baseY, rows = 6, cols = 3) {
   for (let r = 0; r < rows; r++) {
     grid[r] = [];
     for (let c = 0; c < cols; c++) {
-      const p = makeBox(e, x + (c - 1) * bw, baseY - bh / 2 - r * (bh + 1), bw - 2, bh - 2, 0, 'brick');
+      // Small corner radii (2, not the usual 5): tower bricks spawn with
+      // only 2-3px between neighbours, so radius-5 corners would start
+      // overlapping by 7-8px and the first step would kick the whole wall
+      // hard enough to snap mortar. Radius 2 leaves a 1-2px nudge instead.
+      const p = makeBox(e, x + (c - 1) * bw, baseY - bh / 2 - r * (bh + 1), bw - 2, bh - 2, 0, 'brick', 2);
       p.meta.tower = true;
       grid[r][c] = p;
       parts.push(p);
     }
   }
   // vertical ties within each column, all four corners: hold the column
-  // rigid while it settles, snap when a blast stretches them 2.5x. Tying
+  // rigid while it settles, snap when a blast stretches them ~1.5x. Tying
   // only the bottom corners let each brick pivot and the column fold.
   for (let c = 0; c < cols; c++) {
     for (let r = 1; r < rows; r++) {
       const up = grid[r][c], dn = grid[r - 1][c];
       for (let k = 0; k < 4; k++) {
-        const j = e.addConstraint(up.pts[k], dn.pts[k], { stiff: 1, breakable: true, breakAt: 2.5 });
+        const j = e.addConstraint(up.pts[k], dn.pts[k], { stiff: 1, breakable: true, breakAt: 1.5, kind: 'mortar-v' });
         e.cons[j].owner = parts[0].id;
       }
     }
@@ -216,9 +226,35 @@ export function makeTower(e, x, baseY, rows = 6, cols = 3) {
     for (let c = 1; c < cols; c++) {
       const left = grid[r][c - 1], right = grid[r][c];
       for (let k = 0; k < 4; k++) {
-        const j = e.addConstraint(left.pts[k], right.pts[k], { stiff: 1, breakable: true, breakAt: 4 });
+        const j = e.addConstraint(left.pts[k], right.pts[k], { stiff: 1, breakable: true, breakAt: 1.5, kind: 'mortar-h' });
         e.cons[j].owner = parts[0].id;
       }
+    }
+  }
+  // Diagonal cross-ties across every row and column interface. Edge ties
+  // alone leave the wall a shear mechanism: a row can slide sideways past
+  // the one below while barely stretching any tie, so the tower slowly
+  // leans and folds under its own weight — it won the challenge by itself
+  // in ~6 s. One diagonal per interface triangulates the cell (a triangle
+  // cannot shear), so the wall stands rigid; the direction alternates so
+  // the truss has no preferred lean. A single diagonal also keeps the
+  // mortar from being too redundant: an X would survive a blast as a rigid
+  // slab, while one diagonal per cell lets a blast open local hinges and
+  // the wall come apart. They snap under a blast like the other ties.
+  for (let c = 0; c < cols; c++) {
+    for (let r = 1; r < rows; r++) {
+      const up = grid[r][c], dn = grid[r - 1][c];
+      const [a, b] = (r + c) % 2 === 0 ? [3, 1] : [2, 0];
+      const j = e.addConstraint(up.pts[a], dn.pts[b], { stiff: 1, breakable: true, breakAt: 1.4, kind: 'mortar-d' });
+      e.cons[j].owner = parts[0].id;
+    }
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let c = 1; c < cols; c++) {
+      const left = grid[r][c - 1], right = grid[r][c];
+      const [a, b] = (r + c) % 2 === 0 ? [1, 3] : [2, 0];
+      const j = e.addConstraint(left.pts[a], right.pts[b], { stiff: 1, breakable: true, breakAt: 1.4, kind: 'mortar-d' });
+      e.cons[j].owner = parts[0].id;
     }
   }
   // The bottom row is mortared to the foundry floor: all of its points are

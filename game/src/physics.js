@@ -274,16 +274,51 @@ export class Engine {
         const vx = p.x - p.ox, vy = p.y - p.oy;
         const pushX = cx + nx * p.r - p.x;
         const pushY = cy + ny * p.r - p.y;
-        p.x += pushX; p.y += pushY;
-        p.ox += pushX; p.oy += pushY; // position correction, not velocity
+        // Newton's third law: the rod takes part of the push, so a heavy
+        // ball dropped on a brick edge actually knocks the brick. Before,
+        // only the point moved and an impact on an edge did nothing at all
+        // — balls bounced off the tower without breaking a single tie.
+        // Split the push by mass (point vs the rod's two endpoints); pinned
+        // endpoints take none. Both sides move as a position correction,
+        // not a velocity, like the point's push above.
+        const mP = p.mass ?? 1;
+        const mA = a.pinned ? 0 : (a.mass ?? 1);
+        const mB = b.pinned ? 0 : (b.mass ?? 1);
+        const mR = mA + mB;
+        const rodShare = mR > 0 ? mP / (mP + mR) : 0;
+        const ptShare = 1 - rodShare;
+        p.x += pushX * ptShare; p.y += pushY * ptShare;
+        p.ox += pushX * ptShare; p.oy += pushY * ptShare;
+        if (rodShare > 0) {
+          const rx = -pushX * rodShare, ry = -pushY * rodShare;
+          if (mA > 0) { a.x += rx; a.y += ry; a.ox += rx; a.oy += ry; }
+          if (mB > 0) { b.x += rx; b.y += ry; b.ox += rx; b.oy += ry; }
+        }
         // Strip the velocity into the surface (inelastic contact) and keep
         // 60% of the tangential velocity (friction along the rod).
+        // On a real impact (|vn| above a resting-contact threshold), the
+        // rod takes momentum too — an elastic normal response by mass — so
+        // a fast ball knocks the brick instead of just stopping dead. The
+        // point keeps part of its normal velocity and the rod's endpoints
+        // gain the rest; at resting speeds (|vn| small) nothing is
+        // transferred, so a standing tower is not pumped with energy.
         const vn = vx * nx + vy * ny;
         const tx = -ny, ty = nx;
         const vt = vx * tx + vy * ty;
-        const vn2 = vn < 0 ? 0 : vn;
-        p.ox = p.x - (vn2 * nx + vt * tx * 0.6);
-        p.oy = p.y - (vn2 * ny + vt * ty * 0.6);
+        let vnP = vn < 0 ? 0 : vn;
+        if (vn < -2 && mR > 0) {
+          const vax = a.x - a.ox, vay = a.y - a.oy;
+          const vbx = b.x - b.ox, vby = b.y - b.oy;
+          const v2 = ((vax + vbx) / 2) * nx + ((vay + vby) / 2) * ny;
+          const e = 0.5;
+          vnP = (mP * vn + mR * v2 + mR * e * (v2 - vn)) / (mP + mR);
+          const vnR = (mP * vn + mR * v2 + mP * e * (vn - v2)) / (mP + mR);
+          const dvn = vnR - v2;
+          if (mA > 0) { a.ox = a.x - (vax + dvn * nx); a.oy = a.y - (vay + dvn * ny); }
+          if (mB > 0) { b.ox = b.x - (vbx + dvn * nx); b.oy = b.y - (vby + dvn * ny); }
+        }
+        p.ox = p.x - (vnP * nx + vt * tx * 0.6);
+        p.oy = p.y - (vnP * ny + vt * ty * 0.6);
       }
     }
   }

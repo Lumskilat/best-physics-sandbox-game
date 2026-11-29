@@ -35,7 +35,11 @@ export function setupShot(world, name, seed = 1) {
     world.addPart(b2);
     world.addPart(P.makeBall(world.engine, 820, 260, 24));
     world.addPart(P.makeBall(world.engine, 700, 180, 20));
-    return 105;
+    // Capture at 36 frames (0.6 s): the first bomb (fuse 0.4) has just gone
+    // off and the tower is visibly breaking apart, the second (0.7) about
+    // to. At 60 the stronger blast had already scattered the bricks
+    // off-frame; at 105 only rubble was left.
+    return 36;
   }
   if (name === 'flight') {
     world.loadChallenge(MODES.GAP);
