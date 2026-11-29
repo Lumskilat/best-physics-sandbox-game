@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberworks Foundry — Physics Sandbox</title>
+<style>
+  :root { --bg:#1c1030; --panel:#2b1a4a; --ink:#f5e6c8; --accent:#ffb347; --muted:#b8a88f; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 14px; padding: 8px 14px;
+    background: var(--panel); border-bottom: 2px solid #3d2a63; flex: none; }
+  header h1 { font-size: 20px; letter-spacing: 0.5px; color: var(--accent); white-space: nowrap; }
+  header h1 small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  #modes { display: flex; gap: 6px; }
+  .mode { background: #3d2a63; color: var(--ink); border: 1px solid #57407f;
+    border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  .mode.active { background: var(--accent); color: #241631; border-color: var(--accent); font-weight: 700; }
+  #hud { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  #hud span { white-space: nowrap; }
+  header button { background: #3d2a63; color: var(--ink); border: 1px solid #57407f;
+    border-radius: 6px; padding: 6px 9px; cursor: pointer; font-size: 13px; }
+  header button:hover { border-color: var(--accent); }
+  #main { display: flex; flex: 1; min-height: 0; }
+  #toolbar { width: 132px; flex: none; background: var(--panel); padding: 8px;
+    display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+  .tool { display: flex; align-items: center; gap: 8px; background: #3d2a63; color: var(--ink);
+    border: 1px solid #57407f; border-radius: 6px; padding: 7px 8px; cursor: pointer;
+    font-size: 13px; text-align: left; }
+  .tool:hover { border-color: var(--accent); }
+  .tool.active { background: var(--accent); color: #241631; border-color: var(--accent); font-weight: 700; }
+  .tool .ic { font-size: 16px; width: 20px; text-align: center; }
+  .tool .ky { margin-left: auto; color: var(--muted); font-size: 11px; }
+  .tool.active .ky { color: #241631; }
+  #stage { flex: 1; position: relative; min-width: 0; background: #120a18; }
+  #game { width: 100%; height: 100%; display: block; }
+  #challenge { position: absolute; top: 10px; right: 10px; width: 280px;
+    background: rgba(43,26,74,0.92); border: 1px solid #57407f; border-radius: 8px;
+    padding: 10px 12px; display: none; }
+  #challenge h2 { font-size: 15px; color: var(--accent); margin-bottom: 4px; }
+  #challenge p { font-size: 13px; line-height: 1.45; color: var(--ink); }
+  #challenge .row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  #ch-stars { color: var(--accent); font-size: 16px; letter-spacing: 2px; }
+  #challenge button { background: #3d2a63; color: var(--ink); border: 1px solid #57407f;
+    border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  .overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(18,10,24,0.72); z-index: 5; }
+  .card { background: var(--panel); border: 1px solid #57407f; border-radius: 10px;
+    padding: 22px 26px; max-width: 520px; }
+  .card h2 { color: var(--accent); margin-bottom: 10px; }
+  .card p, .card li { font-size: 14px; line-height: 1.55; }
+  .card ul { margin: 8px 0 8px 20px; }
+  .card button { margin-top: 12px; background: var(--accent); color: #241631; border: none;
+    border-radius: 6px; padding: 9px 16px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  #win-stars { font-size: 34px; color: var(--accent); letter-spacing: 6px; margin: 6px 0; }
+  footer { flex: none; padding: 5px 14px; font-size: 12px; color: var(--muted);
+    background: var(--panel); border-top: 1px solid #3d2a63; }
+  footer b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🔥 Emberworks Foundry <small>physics sandbox</small></h1>
+    <nav id="modes" aria-label="Modes"></nav>
+    <div id="hud">
+      <span id="hud-score">Score 0</span>
+      <span id="hud-parts">Parts 0</span>
+      <button id="btn-pause" type="button">⏸ Pause</button>
+      <button id="btn-slow" type="button">⏱ Slow-mo</button>
+      <button id="btn-gravity" type="button">🌍 Gravity: ON</button>
+      <button id="btn-wind" type="button">🌬 Wind: OFF</button>
+      <button id="btn-sound" type="button">🔊 Sound</button>
+      <button id="btn-reset" type="button">↺ Reset</button>
+      <button id="btn-help" type="button">?</button>
+    </div>
+  </header>
+  <div id="main">
+    <aside id="toolbar" aria-label="Build tools"></aside>
+    <div id="stage">
+      <canvas id="game" width="1280" height="720"></canvas>
+      <div id="challenge">
+        <h2 id="ch-title"></h2>
+        <p id="ch-goal"></p>
+        <div class="row"><span id="ch-stars">☆☆☆</span><button id="btn-ch-reset" type="button">↺ Reset</button></div>
+      </div>
+      <div id="help" class="overlay">
+        <div class="card">
+          <h2>Welcome to the Foundry</h2>
+          <p>Build anything from crates, planks, wheels, rockets and balloons — then watch
+             the physics do its work. Towers topple, carts fly, bombs go boom.</p>
+          <ul>
+            <li><b>Pick a tool</b> on the left, then click or drag in the yard to build.</li>
+            <li><b>Drag</b> planks, ropes and springs to set their length and angle.</li>
+            <li><b>R</b> rotates, <b>mouse wheel</b> scales, <b>Shift</b> ignores the grid.</li>
+            <li><b>Grab</b> drags parts around; <b>Eraser</b> or right-click removes them.</li>
+            <li><b>Space</b> pauses, <b>M</b> mutes. Bombs fuse for ~3 seconds.</li>
+            <li>Try the challenges up top — earn stars, beat your best.</li>
+          </ul>
+          <button id="btn-close-help" type="button">Start building</button>
+        </div>
+      </div>
+      <div id="win" class="overlay">
+        <div class="card">
+          <h2>🎉 Challenge complete!</h2>
+          <div id="win-stars">★★★</div>
+          <p id="win-score">Score: 0</p>
+          <button id="btn-again" type="button">Play again</button>
+          <button id="btn-next" type="button" style="margin-left:8px">Next challenge</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <footer><b>Drag</b> to build · <b>R</b> rotate · <b>wheel</b> scale · <b>Shift</b> free place ·
+    <b>Space</b> pause · <b>M</b> mute · right-click erases</footer>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
