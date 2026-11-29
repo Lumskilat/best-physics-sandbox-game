@@ -240,6 +240,18 @@ export class Engine {
           a.ox += nx * c * (wa / sum); a.oy += ny * c * (wa / sum);
           b.ox -= nx * c * (wb / sum); b.oy -= ny * c * (wb / sum);
         }
+        // A hard hit from a heavy ball on a brick corner cracks the mortar
+        // at that corner — the corner-point equivalent of the rod impact
+        // snap below. A ball flung at the tower's flank usually grazes a
+        // corner first, and point-vs-point strips its speed before the rod
+        // is ever reached, so without this the flank hit does nothing.
+        // Threshold 3 px/step (180 px/s): well above a resting contact
+        // (~0.4 px/step of gravity) but low enough that a modest fling
+        // cracks the wall instead of bouncing off it.
+        if (rvn < -3) {
+          if (this.isBallPoint(a) && !this.isBallPoint(b)) this.snapMortarAt(j, 2);
+          else if (this.isBallPoint(b) && !this.isBallPoint(a)) this.snapMortarAt(i, 2);
+        }
         if (rvt !== 0) {
           const f = rvt * 0.25;
           a.ox -= tx * f * (wa / sum); a.oy -= ty * f * (wa / sum);
@@ -319,8 +331,47 @@ export class Engine {
         }
         p.ox = p.x - (vnP * nx + vt * tx * 0.6);
         p.oy = p.y - (vnP * ny + vt * ty * 0.6);
+        // A hard hit from a heavy ball cracks the mortar holding the struck
+        // brick. The tower is a triangulated truss: a 14 px/step drop
+        // stretches its ties at most ~1.1x, so stretch alone can never
+        // break them and a ball just bounces off. The impact itself has to
+        // snap the ties at the hit brick. Only balls do this — brick-on-
+        // brick blast debris must not shatter the wall on its own — and
+        // only mortar ties snap, so planks, ropes and carts are untouched.
+        if (vn < -3 && this.isBallPoint(p)) this.snapMortar(c.a, c.b, 2);
       }
     }
+  }
+
+  // Snap up to `max` breakable mortar ties attached to one point.
+  snapMortarAt(idx, max = 2) {
+    let n = 0;
+    for (const c of this.cons) {
+      if (n >= max) break;
+      if (c.dead || c.broken || !c.breakable) continue;
+      if (!c.kind || !c.kind.startsWith('mortar')) continue;
+      if (c.a !== idx && c.b !== idx) continue;
+      c.broken = true;
+      n++;
+      const pa = this.points[c.a], pb = this.points[c.b];
+      this.events.push({ type: 'break', x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, mag: 1 });
+      if (this.onBreak) this.onBreak(c);
+    }
+  }
+
+  // Snap up to `maxPerEnd` breakable mortar ties attached to each of the
+  // two endpoints of a struck rod. Fires the same break event as a stretch
+  // break in relax(), so sparks and the snap sound play.
+  snapMortar(aIdx, bIdx, maxPerEnd = 2) {
+    this.snapMortarAt(aIdx, maxPerEnd);
+    this.snapMortarAt(bIdx, maxPerEnd);
+  }
+
+  // True when the point belongs to a ball part (heavy wrecking ball).
+  isBallPoint(p) {
+    if (!this.parts) return false;
+    const part = this.parts.find((pt) => pt.id === p.owner);
+    return !!part && part.type === 'ball';
   }
 
   // Remove a part's points/constraints from the simulation.

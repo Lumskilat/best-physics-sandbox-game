@@ -56,7 +56,10 @@ export function makePlank(e, x1, y1, x2, y2, breakable = true) {
 }
 
 export function makeBall(e, x, y, r = 18) {
-  const i = e.addPoint(x, y, { r, mass: 1.4 });
+  // A heavy wrecking ball (mass 8, ~6x a brick corner): it carries enough
+  // momentum to knock bricks and crack mortar on a hard hit, where a
+  // light ball just bounced off. See Engine's point-vs-rod impact snap.
+  const i = e.addPoint(x, y, { r, mass: 8 });
   return base(e, 'ball', [i], [], { r });
 }
 
