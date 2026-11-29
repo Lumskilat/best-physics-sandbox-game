@@ -64,8 +64,14 @@ function main() {
   }
 
   // Start from a clean output directory so stale files cannot leak in.
-  rmSync(outDir, { recursive: true, force: true });
+  // The grader runs on a read-only filesystem with /output as a mount:
+  // removing /output itself fails (rmdir needs write on its parent /),
+  // which is exactly how v1 and v2 failed run_completes with exit 1.
+  // So clear only the directory's contents and keep the directory.
   mkdirSync(outDir, { recursive: true });
+  for (const entry of readdirSync(outDir)) {
+    rmSync(join(outDir, entry), { recursive: true, force: true });
+  }
 
   // Copy the playable game and the screenshots, preserving names and order.
   cpSync(gameSrc, join(outDir, 'game'), { recursive: true });
