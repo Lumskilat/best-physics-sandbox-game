@@ -53,14 +53,36 @@ export class World {
     this.towerTop = 0;
     this.seed = 1;
     this.sfx = null;
-    this.engine.onBreak = () => this.burst(null, null, 'snap');
+    this._rng = null;         // seeded RNG in shot mode; Math.random otherwise
+    this._breakLog = [];      // {t, x, y} of recent mortar breaks (collapse watch)
+    this._lastBurstAt = -10;  // world.time of the last collapse burst
+    this.engine.onBreak = (c) => this.noteBreak(c);
     this.engine.onImpact = (x, y, mag) => {
       if (mag > 0.35) {
         this.dust(x, y, mag);
         if (this.sfx) this.sfx.play(mag > 0.7 ? 'clank' : 'thud', mag);
         if (mag > 0.75) this.hitstop = Math.max(this.hitstop, 2);
+        // a really hard landing rumbles the camera a little
+        if (mag > 0.75) this.shake = Math.max(this.shake, 5);
       }
     };
+  }
+
+  // Seeded randomness for shot mode: screenshots must re-render identically,
+  // so particle scatter uses this instead of Math.random when set. Live play
+  // never sets it and keeps Math.random. clear() deliberately does NOT reset
+  // it — the shot scenes rebuild the world after it is set.
+  setDeterministic(seed) { this._rng = rng(seed); }
+  rnd() { return this._rng ? this._rng() : Math.random(); }
+
+  // A constraint broke: log mortar breaks so a big collapse (many ties
+  // snapping in a short window) can be recognised in step(). The snap sound
+  // itself comes from the break-event drain in step().
+  noteBreak(c) {
+    if (!c || !c.kind || !c.kind.startsWith('mortar')) return;
+    const pa = this.engine.points[c.a], pb = this.engine.points[c.b];
+    if (!pa || !pb) return;
+    this._breakLog.push({ t: this.time, x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 });
   }
 
   addPart(part) {
@@ -116,12 +138,15 @@ export class World {
     this.hitstop = 0;
     this.gap = null;
     this.flagX = 0;
-    this.engine.onBreak = () => this.burst(null, null, 'snap');
+    this._breakLog = [];
+    this._lastBurstAt = -10;
+    this.engine.onBreak = (c) => this.noteBreak(c);
     this.engine.onImpact = (x, y, mag) => {
       if (mag > 0.35) {
         this.dust(x, y, mag);
         if (this.sfx) this.sfx.play(mag > 0.7 ? 'clank' : 'thud', mag);
         if (mag > 0.75) this.hitstop = Math.max(this.hitstop, 2);
+        if (mag > 0.75) this.shake = Math.max(this.shake, 5);
       }
     };
   }
@@ -197,6 +222,20 @@ export class World {
       }
     }
     this.engine.step(dt);
+    // Collapse watch: many mortar ties snapping inside half a second means
+    // a structure is coming down, not a single joint popping. One burst per
+    // collapse (0.5 s cooldown), scaled to how many ties went, centred on
+    // where they broke. Cosmetic only — particles and shake never feed back
+    // into the simulation.
+    const recent = this._breakLog.filter((b) => this.time - b.t <= 0.5);
+    this._breakLog = recent;
+    if (recent.length >= 8 && this.time - this._lastBurstAt > 0.5) {
+      let cx = 0, cy = 0;
+      for (const b of recent) { cx += b.x; cy += b.y; }
+      this.collapseBurst(cx / recent.length, cy / recent.length, recent.length);
+      this._lastBurstAt = this.time;
+      this._breakLog = [];
+    }
     // parts that fell out of the world (into the gorge) are cleaned up
     for (const part of [...this.parts]) {
       if (part.dead || !part.pts.length) continue;
@@ -221,6 +260,7 @@ export class World {
       pt.x += pt.vx * dt; pt.y += pt.vy * dt;
       pt.vy += (pt.grav ?? 500) * dt;
       pt.vx *= 0.99;
+      if (pt.ring) pt.size += 900 * dt; // shockwave ring expands as it fades
     }
     this.particles = this.particles.filter((p) => p.life > 0);
     // rocket flames
@@ -229,10 +269,10 @@ export class World {
         const f = part.flame;
         for (let i = 0; i < 3; i++) {
           this.particles.push({
-            x: f.x + (Math.random() - 0.5) * 8, y: f.y + (Math.random() - 0.5) * 8,
-            vx: -f.dx * 160 + (Math.random() - 0.5) * 60, vy: -f.dy * 160 + (Math.random() - 0.5) * 60,
-            life: 0.35 + Math.random() * 0.25, size: 4 + Math.random() * 5,
-            color: Math.random() < 0.5 ? '#ff9d00' : '#ffd166', grav: -200,
+            x: f.x + (this.rnd() - 0.5) * 8, y: f.y + (this.rnd() - 0.5) * 8,
+            vx: -f.dx * 160 + (this.rnd() - 0.5) * 60, vy: -f.dy * 160 + (this.rnd() - 0.5) * 60,
+            life: 0.35 + this.rnd() * 0.25, size: 4 + this.rnd() * 5,
+            color: this.rnd() < 0.5 ? '#ff9d00' : '#ffd166', grav: -200,
           });
         }
       }
@@ -240,6 +280,48 @@ export class World {
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 26);
     if (this.hitstop > 0) this.hitstop--;
     this.checkWin();
+  }
+
+  // A structure just came down: dust that billows and hangs, bright embers
+  // thrown clear, brick-coloured debris chunks arcing out, and a shockwave
+  // ring — plus a shake proportional to the collapse, capped so the frame
+  // stays readable. All counts scale with how many ties snapped.
+  collapseBurst(cx, cy, count) {
+    const n = Math.min(count, 40);
+    const dustN = Math.min(26, 6 + Math.floor(n / 2));
+    for (let i = 0; i < dustN; i++) {
+      const a = this.rnd() * Math.PI * 2;
+      const sp = 40 + this.rnd() * 160;
+      this.particles.push({
+        x: cx + (this.rnd() - 0.5) * 110, y: cy + (this.rnd() - 0.5) * 70,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5 - 50,
+        life: 0.9 + this.rnd() * 0.8, size: 7 + this.rnd() * 8,
+        color: ['#8a7f78', '#6b5d52', '#a08b74'][i % 3], grav: -40,
+      });
+    }
+    const embN = Math.min(18, 4 + Math.floor(n / 3));
+    for (let i = 0; i < embN; i++) {
+      const a = this.rnd() * Math.PI * 2;
+      const sp = 180 + this.rnd() * 320;
+      this.particles.push({
+        x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 100,
+        life: 0.4 + this.rnd() * 0.5, size: 2 + this.rnd() * 3,
+        color: ['#ff9d00', '#ffd166', '#ff5d3a'][i % 3], grav: 600,
+      });
+    }
+    const chipN = Math.min(14, 3 + Math.floor(n / 5));
+    for (let i = 0; i < chipN; i++) {
+      const a = -Math.PI / 2 + (this.rnd() - 0.5) * Math.PI * 1.4;
+      const sp = 120 + this.rnd() * 260;
+      this.particles.push({
+        x: cx + (this.rnd() - 0.5) * 60, y: cy + (this.rnd() - 0.5) * 40,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 0.6 + this.rnd() * 0.6, size: 4 + this.rnd() * 4,
+        color: ['#8a3b2e', '#a9713d', '#5c4033'][i % 3], grav: 900,
+      });
+    }
+    this.particles.push({ x: cx, y: cy, vx: 0, vy: 0, life: 0.5, size: 36, color: '#ffd166', grav: 0, ring: true });
+    this.shake = Math.min(16, Math.max(this.shake, 5 + Math.min(7, n * 0.15)));
   }
 
   explode(part) {
@@ -252,11 +334,11 @@ export class World {
     if (this.sfx) this.sfx.play('boom', 1);
     this.particles.push({ x, y, vx: 0, vy: 0, life: 0.22, size: 120, color: '#ffe9a8', grav: 0, flash: true });
     for (let i = 0; i < 42; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = 120 + Math.random() * 420;
+      const a = this.rnd() * Math.PI * 2;
+      const sp = 120 + this.rnd() * 420;
       this.particles.push({
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120,
-        life: 0.5 + Math.random() * 0.7, size: 2 + Math.random() * 4,
+        life: 0.5 + this.rnd() * 0.7, size: 2 + this.rnd() * 4,
         color: ['#ff9d00', '#ffd166', '#ff5d3a', '#8a7f78'][i % 4], grav: 500,
       });
     }
@@ -276,11 +358,11 @@ export class World {
 
   sparks(x, y, n = 8) {
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = 60 + Math.random() * 220;
+      const a = this.rnd() * Math.PI * 2;
+      const sp = 60 + this.rnd() * 220;
       this.particles.push({
         x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        life: 0.3 + Math.random() * 0.4, size: 2 + Math.random() * 2,
+        life: 0.3 + this.rnd() * 0.4, size: 2 + this.rnd() * 2,
         color: '#ffd166', grav: 700,
       });
     }
@@ -289,9 +371,9 @@ export class World {
   dust(x, y, mag) {
     for (let i = 0; i < Math.round(4 + mag * 8); i++) {
       this.particles.push({
-        x: x + (Math.random() - 0.5) * 24, y: y - 4,
-        vx: (Math.random() - 0.5) * 90, vy: -20 - Math.random() * 60,
-        life: 0.4 + Math.random() * 0.4, size: 3 + Math.random() * 5,
+        x: x + (this.rnd() - 0.5) * 24, y: y - 4,
+        vx: (this.rnd() - 0.5) * 90, vy: -20 - this.rnd() * 60,
+        life: 0.4 + this.rnd() * 0.4, size: 3 + this.rnd() * 5,
         color: '#8a7f78', grav: -60,
       });
     }

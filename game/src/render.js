@@ -14,9 +14,14 @@ export class Renderer {
   draw(world, mode) {
     const ctx = this.ctx;
     ctx.save();
-    // screen shake
+    // screen shake — deterministic jitter from the clock, so the same frame
+    // always renders the same offset (screenshots stay reproducible); in
+    // live play the clock advances every frame so it still shakes.
     if (world.shake > 0.3) {
-      ctx.translate((Math.random() - 0.5) * world.shake, (Math.random() - 0.5) * world.shake);
+      const t = world.time;
+      const jx = Math.sin(t * 127.1) * 0.6 + Math.sin(t * 311.7) * 0.4;
+      const jy = Math.sin(t * 269.3 + 1.7) * 0.6 + Math.sin(t * 183.9 + 4.1) * 0.4;
+      ctx.translate(jx * world.shake * 0.5, jy * world.shake * 0.5);
     }
     this.background(ctx, world.time);
     // Shot camera (set by shots.js for ?shot=...): reframe the world layer
@@ -123,6 +128,15 @@ export class Renderer {
   drawParticles(ctx, particles) {
     for (const pt of particles) {
       const a = Math.max(0, Math.min(1, pt.life * 2.2));
+      if (pt.ring) {
+        // shockwave ring: expanding stroked circle, fading as it grows
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+        continue;
+      }
       if (pt.flash) {
         ctx.globalAlpha = a;
         ctx.fillStyle = pt.color;

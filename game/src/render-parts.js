@@ -17,7 +17,7 @@ export function drawPart(ctx, world, part) {
       case 'wheel': drawWheel(ctx, ps, part); break;
       case 'rope': drawRope(ctx, ps); break;
       case 'spring': drawSpring(ctx, ps); break;
-      case 'rocket': drawRocket(ctx, ps, part); break;
+      case 'rocket': drawRocket(ctx, ps, part, world.time); break;
       case 'balloon': drawBalloon(ctx, ps[0], part); break;
       case 'bomb': drawBomb(ctx, ps[0], part, world.time); break;
       case 'magnet': drawMagnet(ctx, ps[0], part); break;
@@ -140,7 +140,7 @@ function drawSpring(ctx, ps) {
     ctx.stroke();
   }
 
-function drawRocket(ctx, ps, part) {
+function drawRocket(ctx, ps, part, t) {
     const [nose, tail, s1, s2] = ps;
     ctx.beginPath();
     ctx.moveTo(nose.x, nose.y);
@@ -159,10 +159,11 @@ function drawRocket(ctx, ps, part) {
     ctx.fillStyle = '#7fd4c1';
     const mx = (nose.x + tail.x) / 2, my = (nose.y + tail.y) / 2;
     ctx.beginPath(); ctx.arc(mx, my, 4, 0, Math.PI * 2); ctx.fill();
-    // flame
+    // flame — flickers with the clock, so a frozen frame still renders
+    // the same length (no Math.random in drawing: screenshots must repeat)
     if (part.flame) {
       const f = part.flame;
-      const len = 26 + Math.random() * 18;
+      const len = 26 + (Math.sin((t || 0) * 31 + tail.x * 0.13) * 0.5 + 0.5) * 18;
       const g = ctx.createLinearGradient(tail.x, tail.y, tail.x - f.dx * len, tail.y - f.dy * len);
       g.addColorStop(0, '#ffd166');
       g.addColorStop(1, 'rgba(255,93,58,0)');
@@ -203,7 +204,7 @@ function drawBomb(ctx, p, part, t) {
     ctx.beginPath(); ctx.moveTo(p.x + 6, p.y - 11); ctx.lineTo(p.x + 12, p.y - 18); ctx.stroke();
     if (Math.sin(t * (20 - fuse * 4)) > 0) {
       ctx.fillStyle = '#ffd166';
-      ctx.beginPath(); ctx.arc(p.x + 12, p.y - 18, 3 + Math.random() * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x + 12, p.y - 18, 3 + (Math.sin(t * 47) * 0.5 + 0.5) * 2, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 11px sans-serif';

@@ -71,6 +71,8 @@ let shotFrames = 0;
 if (shotName) {
   const seed = parseInt(params.get('seed') || '1', 10) || 1;
   world.loadDemo(seed); // replaced by the shot's own scene below
+  // seeded particle/shake randomness: the same shot re-renders identically
+  world.setDeterministic(seed);
   shotFrames = setupShot(world, shotName, seed);
   document.getElementById('help').style.display = 'none';
   // a win banner would cover the scene in a screenshot — never show it here
